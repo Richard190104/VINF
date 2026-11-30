@@ -1,5 +1,4 @@
-# PyLucene index nad hracmi a klubmi (crawl + wiki atributy z joinu) a vyhladavanie.
-# Prikazy: build (vytvori index), search (dopyt), compare (stary TF-IDF index vs Lucene, DokuWiki tabulky).
+
 import argparse
 import csv
 import re
@@ -224,6 +223,74 @@ def cmd_compare(args):
         print()
 
 
+def has(d, field, word):
+    return word in d["text"].get(field, "").lower()
+
+
+def num(d, field):
+    return d["numbers"].get(field) or 0
+
+
+EVAL = [
+    ("Brazílski brankári", "brazil goalkeeper", "brazil goalkeeper",
+     lambda d: d["type"] == "player" and d["text"]["country"] == "Brazil" and has(d, "position", "goalkeeper")),
+    ("Anglickí útočníci narodení 2003 a neskôr", "england forward born>=2003", "england forward born>=2003",
+     lambda d: d["text"].get("country") == "England" and has(d, "position", "forward") and num(d, "born") >= 2003),
+    ("Obrancovia Realu Madrid", "real madrid defender", "real madrid defender",
+     lambda d: d["text"].get("club") == "Real Madrid" and has(d, "position", "defender")),
+    ("Útočníci, ktorí hrali Premier League", '"premier league" forward', '"premier league" forward',
+     lambda d: has(d, "position", "forward") and has(d, "career", "premier league")),
+    ("Lionel Messi s preklepom", "mesi", "mesi~", lambda d: has(d, "name", "messi")),
+    ("Hráči s menom Ronald/Ronaldo", "ronal", "ronal*",
+     lambda d: d["type"] == "player" and any(w.startswith("ronal") for w in d["text"]["name"].lower().split())),
+    ("Brankári vysokí aspoň 195 cm", "goalkeeper height>=195", "goalkeeper height>=195",
+     lambda d: has(d, "position", "goalkeeper") and num(d, "height") >= 195),
+    ("Štadióny s kapacitou nad 80 000", "capacity>80000", "capacity>80000",
+     lambda d: d["type"] == "team" and num(d, "capacity") > 80000),
+    ("Hráči narodení v Rosariu", "rosario", "birth_place:rosario", lambda d: has(d, "birth_place", "rosario")),
+    ("Chorvátski reprezentanti so 100+ zápasmi", "croatia", "national_team:croatia national_caps>=100",
+     lambda d: has(d, "national_team", "croatia") and num(d, "national_caps") >= 100),
+]
+
+
+def metrics(ids, relevant):
+    hits = [i in relevant for i in ids]
+    first = next((n for n, h in enumerate(hits, 1) if h), None)
+    return sum(hits[:5]) / 5, sum(hits[:10]) / min(len(relevant), 10), 1 / first if first else 0.0
+
+
+def cmd_evaluate(args):
+    import indexer
+    crawl, join = Path(args.crawl), Path(args.join)
+    docs = {f'{d["type"]}:{d["id"]}': d for d in list(players(crawl, join)) + list(teams(crawl, join))}
+    old, new = indexer.Index(Path(args.old_index)), Lucene(args.index)
+    rows, totals = [], [0.0] * 6
+    for need, old_query, new_query, rule in EVAL:
+        relevant = {key for key, d in docs.items() if rule(d)}
+        before = [doc["doc_id"] for doc, _ in old.search(old_query, "classic", 10, False, "log")[0]]
+        after = [doc_id for doc_id, _, _ in new.search(new_query, 10)[0]]
+        values = metrics(before, relevant) + metrics(after, relevant)
+        totals = [t + v for t, v in zip(totals, values)]
+        rows.append((need, old_query, new_query, len(relevant), values))
+        if args.details:
+            print(f"==== {need} ====\n")
+            print(f"^ # ^ starý: %%{old_query}%% ^ ^ Lucene: %%{new_query}%% ^ ^")
+            for i in range(10):
+                left = docs[before[i]]["title"] if i < len(before) else "-"
+                right = docs[after[i]]["title"] if i < len(after) else "-"
+                mark = lambda ids: ("áno" if ids[i] in relevant else "nie") if i < len(ids) else ""
+                print(f"| {i + 1} | {left} | {mark(before)} | {right} | {mark(after)} |")
+            print()
+    print("^ Informačná potreba ^ Dopyt starý ^ Dopyt Lucene ^ Relevantných ^ P@5 starý ^ P@5 Lucene ^ "
+          "R@10 starý ^ R@10 Lucene ^ RR starý ^ RR Lucene ^")
+    for need, old_query, new_query, n, v in rows:
+        print(f"| {need} | %%{old_query}%% | %%{new_query}%% | {n} | {v[0]:.1f} | {v[3]:.1f} | {v[1]:.1f} | {v[4]:.1f} "
+              f"| {v[2]:.2f} | {v[5]:.2f} |")
+    k = len(rows)
+    print(f"| **priemer** | | | | **{totals[0] / k:.2f}** | **{totals[3] / k:.2f}** | **{totals[1] / k:.2f}** "
+          f"| **{totals[4] / k:.2f}** | **{totals[2] / k:.2f}** | **{totals[5] / k:.2f}** |")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -242,8 +309,13 @@ def main():
     p.add_argument("queries", nargs="+")
     p.add_argument("--top", type=int, default=5)
     p.add_argument("--old-index", default=str(PROJECT / "data" / "index_tfidf"))
+    p = sub.add_parser("evaluate")
+    p.add_argument("--details", action="store_true")
+    p.add_argument("--crawl", default=str(PROJECT / "data" / "crawl"))
+    p.add_argument("--join", default=str(PROJECT / "data" / "join"))
+    p.add_argument("--old-index", default=str(PROJECT / "data" / "index_tfidf"))
     args = ap.parse_args()
-    {"build": cmd_build, "search": cmd_search, "compare": cmd_compare}[args.cmd](args)
+    {"build": cmd_build, "search": cmd_search, "compare": cmd_compare, "evaluate": cmd_evaluate}[args.cmd](args)
 
 
 if __name__ == "__main__":
