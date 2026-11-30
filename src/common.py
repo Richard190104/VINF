@@ -1,4 +1,3 @@
-# Spolocne funkcie pre Spark skripty: spustenie Sparku, cesty, zapis TSV a normalizacia mien pre join.
 import csv
 import os
 import re
@@ -12,11 +11,6 @@ sys.path.insert(0, str(HERE))
 
 os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
 os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
-if os.name == "nt":
-    os.environ["PYTHONPATH"] = str(HERE / "win_worker_fix") + os.pathsep + os.environ.get("PYTHONPATH", "")
-    if not os.environ.get("HADOOP_HOME") and (PROJECT / "hadoop" / "bin" / "winutils.exe").exists():
-        os.environ["HADOOP_HOME"] = str(PROJECT / "hadoop")
-        os.environ["PATH"] = str(PROJECT / "hadoop" / "bin") + os.pathsep + os.environ.get("PATH", "")
 
 
 def get_spark(app, master="local[*]", memory="2g"):
