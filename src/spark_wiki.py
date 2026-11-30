@@ -1,5 +1,4 @@
-# Spark spracovanie Wikipedia dumpu (bz2, bez rozbalenia). Kazda stranka sa regexmi rozparsuje,
-# z infoboxu football biography / football club sa vytiahnu atributy hracov a klubov do parquetu.
+
 import argparse
 import html
 import re
@@ -221,7 +220,7 @@ def to_df(spark, rdd, fields):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dump", default=str(Path.home() / "Downloads" / "enwiki-latest-pages-articles-multistream.xml.bz2"))
+    ap.add_argument("--dump", default=str(PROJECT / "dump" / "enwiki-latest-pages-articles-multistream.xml.bz2"))
     ap.add_argument("--out", default=str(PROJECT / "data" / "wiki"))
     ap.add_argument("--master", default="local[*]")
     ap.add_argument("--memory", default="2g")
