@@ -1,31 +1,35 @@
 # VINF: vyhľadávač futbalových hráčov a klubov (soccerway.com + Wikipédia)
 
-## Priečinky
+Crawler soccerway.com, regex extrakcia, spracovanie Wikipédie cez Apache Spark, join a vyhľadávanie v PyLucene.
+Spark aj Lucene bežia v Dockeri, netreba inštalovať Javu, Spark ani PyLucene.
 
-| Priečinok | Obsah |
-|---|---|
-| `src/` | celý kód |
-| `tests/` | unit testy extraktora a starého indexu |
-| `data/` | dáta a výstupy (tabuľka nižšie) |
-| `wiki/` | texty odovzdaní a konzultácií pre DokuWiki |
-| `prednasky/` | prednášky z predmetu |
-| `hadoop/` | `winutils.exe` a `hadoop.dll`, potrebné pre Spark na Windows |
+## Požiadavky
 
-## Postup
+- Docker (Docker Desktop na Windows a macOS)
+- Python 3 len na crawl: `pip install -r requirements.txt`
+- Wikipedia dump `enwiki-latest-pages-articles-multistream.xml.bz2` z https://dumps.wikimedia.org/enwiki/latest/ (nerozbaľovať). Daj ho do priečinka `dump/` v projekte, alebo nastav cestu k jeho priečinku:
+  - PowerShell: `$env:WIKI_DIR = "C:\Users\<meno>\Downloads"`
+  - Linux, macOS: `export WIKI_DIR=~/Downloads`
 
-Všetko sa spúšťa z koreňa projektu. Python 3.12, `pip install requests tiktoken pyspark==3.5.3`, Java 17. Lucene beží v Dockeri.
+## Spustenie
+
+Všetko sa spúšťa z koreňa projektu. Dáta vznikajú postupne v priečinku `data/`.
 
 | # | Krok | Príkaz | Výstup |
 |---|---|---|---|
 | 1 | crawl soccerway.com | `python src/crawler.py --max-pages 5000` | `data/raw/`, `data/metadata.tsv` |
-| 2 | regex extrakcia (1. odovzdanie) | `python src/extractor.py` | `data/extracted/` |
-| 3 | vlastný TF-IDF index (1. odovzdanie) | `python src/indexer.py build`, `python src/indexer.py search "brazil goalkeeper"` | `data/index_tfidf/` |
-| 4 | extrakcia cez Spark (K3) | `python src/spark_extract.py` | `data/html.parquet/`, `data/crawl/` |
-| 5 | wiki dump cez Spark (K3) | `python src/spark_wiki.py --dump <cesta k enwiki-...-multistream.xml.bz2> --memory 8g --master local[8]` | `data/wiki/` |
-| 6 | join crawl x wiki (K3) | `python src/spark_join.py` | `data/join/` |
-| 7 | Lucene index (K4) | `lucene build`, `lucene search "goalkeeper height>=195"`, `lucene compare "mesi~"` | `data/index_lucene/` |
+| 2 | regex extrakcia | `docker compose run --rm lucene src/extractor.py` | `data/extracted/` |
+| 3 | vlastný TF-IDF index | `docker compose run --rm lucene src/indexer.py build` | `data/index_tfidf/` |
+| 4 | extrakcia cez Spark | `docker compose run --rm spark src/spark_extract.py` | `data/html.parquet/`, `data/crawl/` |
+| 5 | wiki dump cez Spark | `docker compose run --rm spark src/spark_wiki.py --memory 6g` | `data/wiki/` |
+| 6 | join crawl x wiki | `docker compose run --rm spark src/spark_join.py` | `data/join/` |
+| 7 | Lucene index | `docker compose run --rm lucene src/lucene_search.py build` | `data/index_lucene/` |
+| 8 | vyhľadávanie | `docker compose run --rm lucene src/lucene_search.py search "goalkeeper height>=195"` | výsledky |
+| 9 | porovnanie a evaluácia | `docker compose run --rm lucene src/lucene_search.py compare "mesi~"`, `... evaluate --details` | starý index vs. Lucene |
 
-`lucene.cmd` spustí `src/lucene_search.py` v Docker image `coady/pylucene`.
+`spark` je image `apache/spark` (Spark 3.5.3, Java 17, Python 3.10), `lucene` je `coady/pylucene`. Oba sú v `docker-compose.yml`.
+
+Wiki dump (krok 5) potrebuje veľa pamäte. Docker Desktop na Windows dostane predvolene polovicu RAM. Ak krok spadne na pamäť, zvýš limit v `%UserProfile%\.wslconfig` (`[wsl2]`, `memory=12GB`) a reštartuj Docker.
 
 ## Kód
 
@@ -39,21 +43,4 @@ Všetko sa spúšťa z koreňa projektu. Python 3.12, `pip install requests tikt
 | `src/spark_wiki.py` | regexy na wikitext, Spark spracovanie wiki dumpu |
 | `src/spark_join.py` | join hráčov a klubov s wiki, štatistika a report |
 | `src/common.py` | spustenie Sparku, zápis TSV, normalizácia mien |
-| `src/lucene_search.py` | PyLucene index, vyhľadávanie, porovnanie so starým indexom |
-| `src/win_worker_fix/` | oprava Python workera Sparku na Windows |
-
-## Dáta
-
-| Priečinok | Obsah |
-|---|---|
-| `data/raw/` | 5 020 stiahnutých HTML stránok |
-| `data/metadata.tsv` | metadáta crawlu (URL, typ, hĺbka, veľkosť, hash) |
-| `data/extracted/` | výstup `extractor.py`: hráči, kariéra, kluby |
-| `data/index_tfidf/` | starý index |
-| `data/html.parquet/` | HTML zbalené do 51 parquet dávok |
-| `data/crawl/` | výstup Spark extrakcie (zhodný s `data/extracted`) |
-| `data/wiki/` | hráči a kluby z wiki dumpu (parquet), štatistika |
-| `data/join/` | spojenie crawl x wiki, `wiki_report.txt` |
-| `data/index_lucene/` | Lucene index |
-
-Testy: `python tests/test_extractor.py`, `python tests/test_indexer.py`.
+| `src/lucene_search.py` | PyLucene index, vyhľadávanie, porovnanie so starým indexom, evaluácia |

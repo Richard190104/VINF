@@ -1,0 +1,19 @@
+# Spustenie celeho projektu v Dockeri: Spark kroky v apache/spark, Lucene v coady/pylucene.
+# Priklad: docker compose run --rm spark src/spark_extract.py   /   docker compose run --rm lucene src/lucene_search.py build
+services:
+  spark:
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+    user: root
+    working_dir: /vinf
+    entrypoint: ["python3"]
+    environment:
+      PYTHONPATH: /opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip
+    volumes:
+      - .:/vinf
+      - ${WIKI_DIR:-./dump}:/vinf/dump:ro
+  lucene:
+    image: coady/pylucene
+    working_dir: /vinf
+    entrypoint: ["python"]
+    volumes:
+      - .:/vinf
